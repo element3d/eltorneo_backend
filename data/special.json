@@ -284,7 +284,8 @@
         "hercules": "Hercules",
         "beyond_verse": "Beyond the Spider-Verse",
         "gotham": "Gotham",
-        "super_mario": "Super Mario"
+        "super_mario": "Super Mario",
+        "hogwarts": "Hogwarts"
     },
     "ru": {
         "mortal_kombat": "Смертельная битва",
@@ -571,6 +572,7 @@
         "hercules": "Геркулес",
         "beyond_verse": "За пределами вселенных",
         "gotham": "Готэм",
-        "super_mario": "Super Mario"
+        "super_mario": "Super Mario",
+        "hogwarts": "Hogwarts"
     }
 }
