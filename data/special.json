@@ -286,7 +286,8 @@
         "gotham": "Gotham",
         "super_mario": "Super Mario",
         "hogwarts": "Hogwarts",
-        "wolfenstein": "Wolfenstein"
+        "wolfenstein": "Wolfenstein",
+        "alien": "Alien"
     },
     "ru": {
         "mortal_kombat": "Смертельная битва",
@@ -575,6 +576,7 @@
         "gotham": "Готэм",
         "super_mario": "Super Mario",
         "hogwarts": "Hogwarts",
-        "wolfenstein": "Wolfenstein"
+        "wolfenstein": "Wolfenstein",
+        "alien": "Чужой"
     }
 }
