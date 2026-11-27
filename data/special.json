@@ -287,7 +287,8 @@
         "super_mario": "Super Mario",
         "hogwarts": "Hogwarts",
         "wolfenstein": "Wolfenstein",
-        "alien": "Alien"
+        "alien": "Alien",
+        "shredders_revenge": "Shredder's revenge"
     },
     "ru": {
         "mortal_kombat": "Смертельная битва",
@@ -577,6 +578,7 @@
         "super_mario": "Super Mario",
         "hogwarts": "Hogwarts",
         "wolfenstein": "Wolfenstein",
-        "alien": "Чужой"
+        "alien": "Чужой",
+        "shredders_revenge": "Месть Шреддера"
     }
 }
