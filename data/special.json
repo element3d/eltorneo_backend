@@ -288,7 +288,8 @@
         "hogwarts": "Hogwarts",
         "wolfenstein": "Wolfenstein",
         "alien": "Alien",
-        "shredders_revenge": "Shredder's revenge"
+        "shredders_revenge": "Shredder's revenge",
+        "no_way_home": "No Way Home"
     },
     "ru": {
         "mortal_kombat": "Смертельная битва",
@@ -579,6 +580,7 @@
         "hogwarts": "Hogwarts",
         "wolfenstein": "Wolfenstein",
         "alien": "Чужой",
-        "shredders_revenge": "Месть Шреддера"
+        "shredders_revenge": "Месть Шреддера",
+        "no_way_home": "Нет пути домой"
     }
 }
