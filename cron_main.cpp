@@ -50,70 +50,6 @@ struct FinishedMatch
 };
 std::vector<FinishedMatch> finishedMatches;
 
-int elTorneoLeagueIdToApiFootball(ELeague league) 
-{
-	switch (league)
-	{
-	case ELeague::ChampionsLeague:
-		return 2;
-		break;
-	case ELeague::PremierLeague:
-		return 39;
-		break;
-	case ELeague::LaLiga:
-		return 140;
-		break;
-	case ELeague::SerieA:
-		return 135;
-		break;
-	case ELeague::Bundesliga:
-		return 78;
-		break;
-	case ELeague::Ligue1:
-		return 61;
-		break;
-	case ELeague::NationsLeague:
-		return 5;
-	case ELeague::CoppaItalia:
-		return 137;
-	case ELeague::SuperCupItalia:
-		return 547;
-	case ELeague::SuperCupFrance:
-		return 526;
-	case ELeague::SuperCupSpain:
-		return 556;
-	case ELeague::EFLCup:
-		return 48;
-	case ELeague::CopaDelRey:
-		return 143;
-	case ELeague::EuropaLeague:
-		return 3;
-	case ELeague::ConferenceLeague:
-		return 848;
-	case ELeague::ClubWorldCup:
-		return 15;
-	case ELeague::CommunityShield:
-		return 528;
-	case ELeague::UEFASuperCup:
-		return 531;
-	case ELeague::DFLSuperCup:
-		return 529;
-	case ELeague::UEFAWorldClubQualification:
-		return 32;
-	case ELeague::DFBPokal:
-		return 81;
-	case ELeague::CoupeDeFrance:
-		return 66;
-	case ELeague::FACup:
-		return 45;
-	case ELeague::WorldCup:
-		return 1;
-	default:
-		break;
-	}
-	return 0;
-}
-
 struct CronTeam
 {
 	int Id;
@@ -136,6 +72,28 @@ bool IsNationalLeague(int leagueId)
 	if (leagueId == (int)ELeague::UEFAWorldClubQualification || leagueId == (int)ELeague::WorldCup || leagueId == (int)ELeague::NationsLeague) return true;
 
 	return false;
+}
+
+void CorrectOfficialPredictionsBalance(PGconn* pg)
+{
+	std::string sql = "SELECT odd, amount, status FROM official_predictions WHERE status <> 'pending';";
+	PGresult* ret = PQexec(pg, sql.c_str());
+	int nrows = PQntuples(ret);
+	float balance = 0;
+	for (int i = 0; i < nrows; ++i)
+	{
+		float odd = atof(PQgetvalue(ret, i, 0));
+		int amount = atoi(PQgetvalue(ret, i, 1));
+		std::string status = PQgetvalue(ret, i, 2);
+
+		if (status == "won") balance += amount * odd;
+		else if (status == "lost") balance -= amount;
+	}
+
+	PQclear(ret);
+	sql = "UPDATE settings SET balance = " + std::to_string(balance) + ";";
+	ret = PQexec(pg, sql.c_str());
+	PQclear(ret);
 }
 
 void CorrectGameTables(PGconn* pg)
@@ -1350,6 +1308,49 @@ void ProcessEFootballResults(PGconn* pg,
 	PQclear(ret);
 }
 
+void ProcessOfficialPredictions(PGconn* pg, int matchId, int team1Goals, int team2Goals)
+{
+	std::string sql = "SELECT id, bet FROM official_predictions WHERE match_id = "
+		+ std::to_string(matchId) + ";";
+
+	PGresult* ret = PQexec(pg, sql.c_str());
+
+	if (PQresultStatus(ret) != PGRES_TUPLES_OK || PQntuples(ret) == 0)
+	{
+		PQclear(ret);
+		return;
+	}
+
+	int id = atoi(PQgetvalue(ret, 0, 0));
+	std::string bet = PQgetvalue(ret, 0, 1);
+
+	PQclear(ret);
+
+	std::string status;
+
+	if (bet == "w1")
+		status = team1Goals > team2Goals ? "won" : "lost";
+	else if (bet == "w2")
+		status = team2Goals > team1Goals ? "won" : "lost";
+	else if (bet == "x1")
+		status = team1Goals >= team2Goals ? "won" : "lost";
+	else if (bet == "x2")
+		status = team2Goals >= team1Goals ? "won" : "lost";
+	else
+		return;
+
+	sql = "UPDATE official_predictions SET status = '"
+		+ status + "' WHERE id = "
+		+ std::to_string(id) + ";";
+
+	PGresult* res = PQexec(pg, sql.c_str());
+
+	if (PQresultStatus(res) != PGRES_COMMAND_OK)
+		std::cerr << PQerrorMessage(pg) << std::endl;
+
+	PQclear(res);
+}
+
 void ProcessBetResults(PGconn* pg, int matchId, int team1Goals, int team2Goals, int isSpecial)
 {
 	std::string sql = "SELECT * FROM beatbet_bets_26_27 WHERE match_id = " + std::to_string(matchId) + ";";
@@ -1684,6 +1685,7 @@ void GetLiveMatches(PGconn* pg)
 
 					// Update user predics
 					ProcessBetResults(pg, id, team1Goals, team2Goals, isSpecial);
+					ProcessOfficialPredictions(pg, id, team1Goals, team2Goals);
 					ProcessEFootballResults(pg, id, 
 						status, team1.Id, team2.Id, 
 						team1Goals90, team2Goals90,
@@ -1858,7 +1860,7 @@ void GetLiveMatches(PGconn* pg)
 						PQclear(pret);
 					} */
 					CorrectGameTables(pg);
-
+					CorrectOfficialPredictionsBalance(pg);
 					// Update match players
 					int isNational = 0;
 					if (IsNationalLeague(league)) isNational = true;
@@ -2496,30 +2498,6 @@ void CorrectMatchDates(PGconn* pg)
 	}
 	PQclear(res);
 	return;
-}
-
-ELeague ApiLeagueToLeagueId(int leagueApiId)
-{
-	if (leagueApiId == 2) return ELeague::ChampionsLeague; // Champions league
-	if (leagueApiId == 3) return ELeague::EuropaLeague; // Europa league
-	if (leagueApiId == 848) return ELeague::ConferenceLeague; // Conference league
-
-	if (leagueApiId == 39) return ELeague::PremierLeague; // Premier league
-	if (leagueApiId == 135) return ELeague::SerieA; // Serie A
-	if (leagueApiId == 140) return ELeague::LaLiga; // LaLiga
-	if (leagueApiId == 78) return ELeague::Bundesliga; // Bundesliga
-	if (leagueApiId == 61) return ELeague::Ligue1; // Ligue1
-
-	if (leagueApiId == 5) return ELeague::NationsLeague; // Nations League
-	if (leagueApiId == 137) return ELeague::CoppaItalia; // Coppa Italia
-	if (leagueApiId == 143) return ELeague::CopaDelRey; // CopaDelRey
-	if (leagueApiId == 15) return ELeague::ClubWorldCup; // ClubWorldCup
-	if (leagueApiId == 32) return ELeague::UEFAWorldClubQualification; // ClubWorldCup
-	if (leagueApiId == 66) return ELeague::CoupeDeFrance; // ClubWorldCup
-	if (leagueApiId == 45) return ELeague::FACup; // FACup
-	if (leagueApiId == 1) return ELeague::WorldCup; // FACup
-
-	return ELeague::End;
 }
 
 bool IsApiLeagueSupported(int leagueApiId) 
@@ -3934,7 +3912,6 @@ int main()
 {
 
 	PGconn* pg = ConnectionPool::Get()->getConnection();
-	
 	//FillTodayLineups(pg);
     //GetMatchPlayers(pg, 3966, 1451024, 2, 1, 35, 86, true);
 	//FillTeamSquad(pg);

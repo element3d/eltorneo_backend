@@ -37,6 +37,7 @@ public:
 
     std::function<void(const httplib::Request&, httplib::Response&)> GetMatch();
 
+    std::function<void(const httplib::Request&, httplib::Response&)> PostMatchOfficialPrediction();
 
 private:
     static MatchesRoute* sInstance;

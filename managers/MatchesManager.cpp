@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <sstream>
 #include <fstream>
+#include "../routes/League.h"
 
 static std::string ReadFile(const std::string& filename)
 {
@@ -735,11 +736,12 @@ bool MatchesManager::GetMatchesByDateWithPredicts(PGconn* pg,
 )
 {
     std::string sql = "SELECT m.id, m.league, m.season, m.week, m.week_type, m.match_date, m.team1_score, m.team2_score, m.elapsed, m.team1_score_live, m.team2_score_live, m.status, m.is_special, m.preview, m.teaser, m.play_off, m.team1_score_90, m.team2_score_90, m.team1_score_pen, m.team2_score_pen,"
-        "t1.id AS team1_id, t1.name AS team1_name, t1.short_name AS team1_short_name, "
-        "t2.id AS team2_id, t2.name AS team2_name, t2.short_name AS team2_short_name, "
+        "t1.id AS team1_id, t1.name AS team1_name, t1.short_name AS team1_short_name, t1.api_id AS team1_api_id, "
+        "t2.id AS team2_id, t2.name AS team2_name, t2.short_name AS team2_short_name, t2.api_id AS team2_api_id, "
         "COALESCE(p.team1_score, -1) AS predicted_team1_score, " // Default -1 if NULL
         "COALESCE(p.team2_score, -1) AS predicted_team2_score, " // Default -1 if NULL
         "COALESCE(p.status, -1) AS status, " // Default -1 if NULL
+
         "l.name AS league_name, "  // Include league name
         "l.country AS league_country, "  // Include league name
         "l.current_week, "
@@ -747,7 +749,7 @@ bool MatchesManager::GetMatchesByDateWithPredicts(PGconn* pg,
         "COALESCE(s.title, '') AS special_match_title, " // Fetch title from special_matches 
         "COALESCE(s.stadium, '') AS special_match_stadium, " // Fetch title from special_matches table
         "COALESCE(s.points, '') AS special_match_points, "
-        "COALESCE(s.has_video, 0) AS has_special_video "
+        "COALESCE(m.bet_only, 0) AS bet_only "
 
         "FROM matches m "
         "JOIN teams t1 ON m.team1 = t1.id "
@@ -796,19 +798,21 @@ bool MatchesManager::GetMatchesByDateWithPredicts(PGconn* pg,
         int team1ScorePen = atoi(PQgetvalue(ret, i, 18));
         int team2ScorePen = atoi(PQgetvalue(ret, i, 19));
 
-        std::string leagueName = PQgetvalue(ret, i, 29); // Assuming league_name is the last column
-        std::string leagueCountry = PQgetvalue(ret, i, 30); // Assuming league_name is the last column
-        int currentWeek = atol(PQgetvalue(ret, i, 31));
+        std::string leagueName = PQgetvalue(ret, i, 31); // Assuming league_name is the last column
+        std::string leagueCountry = PQgetvalue(ret, i, 32); // Assuming league_name is the last column
+        int currentWeek = atol(PQgetvalue(ret, i, 33));
 
         rapidjson::Value team1Obj(rapidjson::kObjectType);
         team1Obj.AddMember("id", atoi(PQgetvalue(ret, i, 20)), allocator);
         team1Obj.AddMember("name", rapidjson::Value(PQgetvalue(ret, i, 21), allocator), allocator);
         team1Obj.AddMember("shortName", rapidjson::Value(PQgetvalue(ret, i, 22), allocator), allocator);
+        team1Obj.AddMember("apiId", atoi(PQgetvalue(ret, i, 23)), allocator);
 
         rapidjson::Value team2Obj(rapidjson::kObjectType);
-        team2Obj.AddMember("id", atoi(PQgetvalue(ret, i, 23)), allocator);
-        team2Obj.AddMember("name", rapidjson::Value(PQgetvalue(ret, i, 24), allocator), allocator);
-        team2Obj.AddMember("shortName", rapidjson::Value(PQgetvalue(ret, i, 25), allocator), allocator);
+        team2Obj.AddMember("id", atoi(PQgetvalue(ret, i, 24)), allocator);
+        team2Obj.AddMember("name", rapidjson::Value(PQgetvalue(ret, i, 25), allocator), allocator);
+        team2Obj.AddMember("shortName", rapidjson::Value(PQgetvalue(ret, i, 26), allocator), allocator);
+        team2Obj.AddMember("apiId", atoi(PQgetvalue(ret, i, 27)), allocator);
 
         matchObj.AddMember("id", id, allocator);
         matchObj.AddMember("league", league, allocator);
@@ -833,12 +837,14 @@ bool MatchesManager::GetMatchesByDateWithPredicts(PGconn* pg,
         matchObj.AddMember("teaser", rapidjson::Value(teaser.c_str(), allocator), allocator);
         matchObj.AddMember("playOff", isPlayOff, allocator);
 
-        matchObj.AddMember("special_match_title", rapidjson::Value(PQgetvalue(ret, i, 32), allocator), allocator);
-        matchObj.AddMember("special_match_stadium", rapidjson::Value(PQgetvalue(ret, i, 33), allocator), allocator);
-        matchObj.AddMember("special_match_points", rapidjson::Value(PQgetvalue(ret, i, 34), allocator), allocator);
-        matchObj.AddMember("has_special_video", atoi(PQgetvalue(ret, i, 35)), allocator);
+        matchObj.AddMember("special_match_title", rapidjson::Value(PQgetvalue(ret, i, 34), allocator), allocator);
+        matchObj.AddMember("special_match_stadium", rapidjson::Value(PQgetvalue(ret, i, 35), allocator), allocator);
+        matchObj.AddMember("special_match_points", rapidjson::Value(PQgetvalue(ret, i, 36), allocator), allocator);
+        matchObj.AddMember("has_special_video", 0, allocator);
 
-        std::string title = PQgetvalue(ret, i, 32);
+        matchObj.AddMember("bet_only", atoi(PQgetvalue(ret, i, 37)), allocator);
+
+        std::string title = PQgetvalue(ret, i, 34);
         std::string translatedTitle;
         if (isSpecial)
         {
@@ -853,15 +859,35 @@ bool MatchesManager::GetMatchesByDateWithPredicts(PGconn* pg,
         v.SetString(translatedTitle.c_str(), allocator);
         matchObj.AddMember("special_match_tr_title", v, allocator);
 
+        matchObj.AddMember("league_api_id", elTorneoLeagueIdToApiFootball(ELeague(league)), allocator); // Add league name
         matchObj.AddMember("league_name", rapidjson::Value(leagueName.c_str(), allocator), allocator); // Add league name
         matchObj.AddMember("league_country", rapidjson::Value(leagueCountry.c_str(), allocator), allocator); // Add league country
         matchObj.AddMember("currentWeek", currentWeek, allocator);
 
         rapidjson::Value predictObj(rapidjson::kObjectType);
-        predictObj.AddMember("team1_score", atoi(PQgetvalue(ret, i, 26)), allocator);
-        predictObj.AddMember("team2_score", atoi(PQgetvalue(ret, i, 27)), allocator);
-        predictObj.AddMember("status", atoi(PQgetvalue(ret, i, 28)), allocator);
+        predictObj.AddMember("team1_score", atoi(PQgetvalue(ret, i, 29)), allocator);
+        predictObj.AddMember("team2_score", atoi(PQgetvalue(ret, i, 29)), allocator);
+        predictObj.AddMember("status", atoi(PQgetvalue(ret, i, 30)), allocator);
         matchObj.AddMember("predict", predictObj, allocator);
+
+        {
+            std::string sql = "SELECT * FROM official_predictions WHERE match_id = " + std::to_string(id) + ";";
+            PGresult* ret = PQexec(pg, sql.c_str());
+            if (PQresultStatus(ret) == PGRES_TUPLES_OK && PQntuples(ret) == 1)
+            {
+                std::string bet = PQgetvalue(ret, 0, 1);
+                float odd = atof(PQgetvalue(ret, 0, 2));
+                int amount = atoi(PQgetvalue(ret, 0, 3));
+                std::string status = PQgetvalue(ret, 0, 4);
+
+                rapidjson::Value officialPrediction(rapidjson::kObjectType);
+                officialPrediction.AddMember("bet", rapidjson::Value(bet.c_str(), allocator), allocator);
+                officialPrediction.AddMember("odd", odd, allocator);
+                officialPrediction.AddMember("amount", amount, allocator);
+                officialPrediction.AddMember("status", rapidjson::Value(status.c_str(), allocator), allocator);
+                matchObj.AddMember("officialPrediction", officialPrediction, allocator);
+            }
+        }
 
         document.PushBack(matchObj, allocator);
     }
@@ -1055,7 +1081,7 @@ bool MatchesManager::GetMatchesByDateWithFireball(PGconn* pg,
         "LEFT JOIN fireball_predicts_26_27 fp ON fp.match_id = m.id AND fp.user_id = " + std::to_string(userId) + " "
         "JOIN leagues l ON m.league = l.id "  // Join with leagues table
         "LEFT JOIN special_matches s ON s.match_id = m.id " // Join special_matches
-        "WHERE m.match_date >= " + std::to_string(dayStart) + " AND m.match_date <= " + std::to_string(dayEnd) + " "
+        "WHERE m.match_date >= " + std::to_string(dayStart) + " AND m.match_date <= " + std::to_string(dayEnd) + " AND m.bet_only = 0 "
         "ORDER BY m.league ASC, m.match_date ASC, m.id ASC;";
 
     PGresult* ret = PQexec(pg, sql.c_str());
@@ -1335,7 +1361,7 @@ bool MatchesManager::GetMatchesByDateWithEFootball(PGconn* pg,
         "LEFT JOIN efootball_predicts_26_27 ep ON ep.team_id > 0 AND ep.match_id = m.id AND ep.user_id = " + std::to_string(userId) + " "
         "JOIN leagues l ON m.league = l.id "  // Join with leagues table
         "LEFT JOIN special_matches s ON s.match_id = m.id " // Join special_matches
-        "WHERE m.match_date >= " + std::to_string(dayStart) + " AND m.match_date <= " + std::to_string(dayEnd) + " "
+        "WHERE m.match_date >= " + std::to_string(dayStart) + " AND m.match_date <= " + std::to_string(dayEnd) + " AND m.bet_only = 0 "
         "ORDER BY m.league ASC, m.match_date ASC, m.id ASC;";
 
     PGresult* ret = PQexec(pg, sql.c_str());
@@ -1456,19 +1482,23 @@ bool MatchesManager::GetMatchesLiveWithPredicts(PGconn* pg,
     rapidjson::Document& document
 )
 {
-    std::string sql = "SELECT m.id, m.league, m.season, m.week, m.match_date, m.team1_score, m.team2_score, m.week_type, m.elapsed, m.team1_score_live, m.team2_score_live, m.status, m.is_special, m.play_off, "
-        "t1.id AS team1_id, t1.name AS team1_name, t1.short_name AS team1_short_name, "
-        "t2.id AS team2_id, t2.name AS team2_name, t2.short_name AS team2_short_name, "
+    std::string sql = "SELECT m.id, m.league, m.season, m.week, m.match_date, m.team1_score, m.team2_score, m.week_type, m.elapsed, m.team1_score_live, m.team2_score_live, m.status, m.is_special, m.play_off, m.bet_only, "
+        "t1.id AS team1_id, t1.name AS team1_name, t1.short_name AS team1_short_name, t1.api_id AS team1_api_id, "
+        "t2.id AS team2_id, t2.name AS team2_name, t2.short_name AS team2_short_name, t2.api_id AS team2_api_id, "
+
         "COALESCE(p.team1_score, -1) AS predicted_team1_score, " // Default -1 if NULL
         "COALESCE(p.team2_score, -1) AS predicted_team2_score, " // Default -1 if NULL
         "COALESCE(p.status, -1) AS status, " // Default -1 if NULL
+        
         "l.name AS league_name, "  // Include league name
         "l.country AS league_country, "  // Include league name
         "l.current_week, "
+        
         "COALESCE(s.title, '') AS special_match_title, " // Fetch title from special_matches 
-        "COALESCE(s.points, '') AS special_match_points, "
-        "COALESCE(s.has_video, 0) AS has_special_video "
+        "COALESCE(s.points, '') AS special_match_points "
+        
         "FROM matches m "
+        
         "JOIN teams t1 ON m.team1 = t1.id "
         "JOIN teams t2 ON m.team2 = t2.id "
         "LEFT JOIN eltorneo_predicts_26_27 p ON p.match_id = m.id AND p.user_id = " + std::to_string(userId) + " "
@@ -1476,7 +1506,7 @@ bool MatchesManager::GetMatchesLiveWithPredicts(PGconn* pg,
         "LEFT JOIN special_matches s ON s.match_id = m.id " // Join special_matches
         "WHERE m.match_date < " + std::to_string(currentTimeMs) + " "
         "AND m.team1_score = -1 AND m.team2_score = -1 "
-        "AND m.status <> 'PST' AND m.status <> 'ABD' ORDER BY m.league ASC, m.match_date ASC;";
+        "AND m.status <> 'PST' AND m.status <> 'ABD' AND m.status <> 'INT' ORDER BY m.league ASC, m.match_date ASC;";
 
     PGresult* ret = PQexec(pg, sql.c_str());
     if (!ret || PQresultStatus(ret) != PGRES_TUPLES_OK) 
@@ -1507,22 +1537,25 @@ bool MatchesManager::GetMatchesLiveWithPredicts(PGconn* pg,
         std::string status = (PQgetvalue(ret, i, 11));
         int isSpecial = atoi(PQgetvalue(ret, i, 12));
         int playOff = atoi(PQgetvalue(ret, i, 13));
+        int betOnly = atoi(PQgetvalue(ret, i, 14));
 
-        std::string leagueName = PQgetvalue(ret, i, 23); // Assuming league_name is the last column
-        std::string leagueCountry = PQgetvalue(ret, i, 24); // Assuming league_name is the last column
-        int currentWeek = atol(PQgetvalue(ret, i, 25));
-        std::string specialMatchTitle = PQgetvalue(ret, i, 26);
-        std::string specialMatchPoints = PQgetvalue(ret, i, 27);
+        std::string leagueName = PQgetvalue(ret, i, 26); // Assuming league_name is the last column
+        std::string leagueCountry = PQgetvalue(ret, i, 27); // Assuming league_name is the last column
+        int currentWeek = atol(PQgetvalue(ret, i, 28));
+        std::string specialMatchTitle = PQgetvalue(ret, i, 29);
+        std::string specialMatchPoints = PQgetvalue(ret, i, 30);
 
         rapidjson::Value team1Obj(rapidjson::kObjectType);
-        team1Obj.AddMember("id", atoi(PQgetvalue(ret, i, 14)), allocator);
-        team1Obj.AddMember("name", rapidjson::Value(PQgetvalue(ret, i, 15), allocator), allocator);
-        team1Obj.AddMember("shortName", rapidjson::Value(PQgetvalue(ret, i, 16), allocator), allocator);
+        team1Obj.AddMember("id", atoi(PQgetvalue(ret, i, 15)), allocator);
+        team1Obj.AddMember("name", rapidjson::Value(PQgetvalue(ret, i, 16), allocator), allocator);
+        team1Obj.AddMember("shortName", rapidjson::Value(PQgetvalue(ret, i, 17), allocator), allocator);
+        team1Obj.AddMember("apiId", atoi(PQgetvalue(ret, i, 18)), allocator);
 
         rapidjson::Value team2Obj(rapidjson::kObjectType);
-        team2Obj.AddMember("id", atoi(PQgetvalue(ret, i, 17)), allocator);
-        team2Obj.AddMember("name", rapidjson::Value(PQgetvalue(ret, i, 18), allocator), allocator);
-        team2Obj.AddMember("shortName", rapidjson::Value(PQgetvalue(ret, i, 19), allocator), allocator);
+        team2Obj.AddMember("id", atoi(PQgetvalue(ret, i, 19)), allocator);
+        team2Obj.AddMember("name", rapidjson::Value(PQgetvalue(ret, i, 20), allocator), allocator);
+        team2Obj.AddMember("shortName", rapidjson::Value(PQgetvalue(ret, i, 21), allocator), allocator);
+        team2Obj.AddMember("apiId", atoi(PQgetvalue(ret, i, 22)), allocator);
 
         matchObj.AddMember("id", id, allocator);
         matchObj.AddMember("league", league, allocator);
@@ -1540,19 +1573,39 @@ bool MatchesManager::GetMatchesLiveWithPredicts(PGconn* pg,
         matchObj.AddMember("status", rapidjson::Value(status.c_str(), allocator), allocator);
         matchObj.AddMember("is_special", isSpecial, allocator);
         matchObj.AddMember("playOff", playOff, allocator);
+        matchObj.AddMember("bet_only", betOnly, allocator);
 
+        matchObj.AddMember("league_api_id", elTorneoLeagueIdToApiFootball(ELeague(league)), allocator);
         matchObj.AddMember("league_name", rapidjson::Value(leagueName.c_str(), allocator), allocator); // Add league name
         matchObj.AddMember("league_country", rapidjson::Value(leagueCountry.c_str(), allocator), allocator); // Add league name
         matchObj.AddMember("currentWeek", currentWeek, allocator);
         matchObj.AddMember("special_match_title", rapidjson::Value(specialMatchTitle.c_str(), allocator), allocator); // Add league name
         matchObj.AddMember("special_match_points", rapidjson::Value(specialMatchPoints.c_str(), allocator), allocator); // Add league name
-        matchObj.AddMember("has_special_video", atoi(PQgetvalue(ret, i, 28)), allocator);
 
         rapidjson::Value predictObj(rapidjson::kObjectType);
-        predictObj.AddMember("team1_score", atoi(PQgetvalue(ret, i, 20)), allocator);
-        predictObj.AddMember("team2_score", atoi(PQgetvalue(ret, i, 21)), allocator);
-        predictObj.AddMember("status", atoi(PQgetvalue(ret, i, 22)), allocator);
+        predictObj.AddMember("team1_score", atoi(PQgetvalue(ret, i, 23)), allocator);
+        predictObj.AddMember("team2_score", atoi(PQgetvalue(ret, i, 24)), allocator);
+        predictObj.AddMember("status", atoi(PQgetvalue(ret, i, 25)), allocator);
         matchObj.AddMember("predict", predictObj, allocator);
+
+        {
+            std::string sql = "SELECT * FROM official_predictions WHERE match_id = " + std::to_string(id) + ";";
+            PGresult* ret = PQexec(pg, sql.c_str());
+            if (PQresultStatus(ret) == PGRES_TUPLES_OK && PQntuples(ret) == 1)
+            {
+                std::string bet = PQgetvalue(ret, 0, 1);
+                float odd = atof(PQgetvalue(ret, 0, 2));
+                int amount = atoi(PQgetvalue(ret, 0, 3));
+                std::string status = PQgetvalue(ret, 0, 4);
+
+                rapidjson::Value officialPrediction(rapidjson::kObjectType);
+                officialPrediction.AddMember("bet", rapidjson::Value(bet.c_str(), allocator), allocator);
+                officialPrediction.AddMember("odd", odd, allocator);
+                officialPrediction.AddMember("amount", amount, allocator);
+                officialPrediction.AddMember("status", rapidjson::Value(status.c_str(), allocator), allocator);
+                matchObj.AddMember("officialPrediction", officialPrediction, allocator);
+            }
+        }
 
         document.PushBack(matchObj, allocator);
     }
@@ -1708,7 +1761,7 @@ bool MatchesManager::GetMatchesLiveWithFireball(PGconn* pg,
         "LEFT JOIN fireball_predicts_26_27 fp ON fp.match_id = m.id AND fp.user_id = " + std::to_string(userId) + " "
         "JOIN leagues l ON m.league = l.id "  // Join with leagues table
         "LEFT JOIN special_matches s ON s.match_id = m.id " // Join special_matches
-        "WHERE m.match_date < " + std::to_string(currentTimeMs) + " "
+        "WHERE m.match_date < " + std::to_string(currentTimeMs) + " AND m.bet_only = 0 "
         "AND m.team1_score = -1 AND m.team2_score = -1 "
         "AND m.status <> 'PST' AND m.status <> 'ABD' ORDER BY m.league ASC, m.match_date ASC;";
 
@@ -1926,7 +1979,7 @@ bool MatchesManager::GetMatchesLiveWithEFootball(PGconn* pg,
         "LEFT JOIN efootball_predicts_26_27 ep ON ep.team_id > 0 AND ep.match_id = m.id AND ep.user_id = " + std::to_string(userId) + " "
         "JOIN leagues l ON m.league = l.id "  // Join with leagues table
         "LEFT JOIN special_matches s ON s.match_id = m.id " // Join special_matches
-        "WHERE m.match_date < " + std::to_string(currentTimeMs) + " "
+        "WHERE m.match_date < " + std::to_string(currentTimeMs) + " AND m.bet_only = 0 "
         "AND m.team1_score = -1 AND m.team2_score = -1 "
         "AND m.status <> 'PST' AND m.status <> 'ABD' ORDER BY m.league ASC, m.match_date ASC;";
 
@@ -2020,19 +2073,23 @@ bool MatchesManager::GetMatchesUpcomingWithPredicts(PGconn* pg,
     rapidjson::Document& document
 )
 {
-    std::string sql = "SELECT m.id, m.league, m.season, m.week, m.match_date, m.team1_score, m.team2_score, m.week_type, m.elapsed, m.team1_score_live, m.team2_score_live, m.status, m.is_special, m.play_off, "
-        "t1.id AS team1_id, t1.name AS team1_name, t1.short_name AS team1_short_name, "
-        "t2.id AS team2_id, t2.name AS team2_name, t2.short_name AS team2_short_name, "
+    std::string sql = "SELECT m.id, m.league, m.season, m.week, m.match_date, m.team1_score, m.team2_score, m.week_type, m.elapsed, m.team1_score_live, m.team2_score_live, m.status, m.is_special, m.play_off, m.bet_only, "
+        "t1.id AS team1_id, t1.name AS team1_name, t1.short_name AS team1_short_name, t1.api_id AS team1_api_id, "
+        "t2.id AS team2_id, t2.name AS team2_name, t2.short_name AS team2_short_name, t2.api_id AS team2_api_id, "
+        
         "COALESCE(p.team1_score, -1) AS predicted_team1_score, " // Default -1 if NULL
         "COALESCE(p.team2_score, -1) AS predicted_team2_score, " // Default -1 if NULL
         "COALESCE(p.status, -1) AS status, " // Default -1 if NULL
+        
         "l.name AS league_name, "  // Include league name
         "l.country AS league_country, "  // Include league name
         "l.current_week, "
+        
         "COALESCE(s.title, '') AS special_match_title, " // Fetch title from special_matches 
-        "COALESCE(s.points, '') AS special_match_points, "
-        "COALESCE(s.has_video, 0) AS has_special_video "
+        "COALESCE(s.points, '') AS special_match_points "
+        
         "FROM matches m "
+        
         "JOIN teams t1 ON m.team1 = t1.id "
         "JOIN teams t2 ON m.team2 = t2.id "
         "LEFT JOIN eltorneo_predicts_26_27 p ON p.match_id = m.id AND p.user_id = " + std::to_string(userId) + " "
@@ -2071,22 +2128,25 @@ bool MatchesManager::GetMatchesUpcomingWithPredicts(PGconn* pg,
         std::string status = (PQgetvalue(ret, i, 11));
         int isSpecial = atoi(PQgetvalue(ret, i, 12));
         int playOff = atoi(PQgetvalue(ret, i, 13));
+        int betOnly = atoi(PQgetvalue(ret, i, 14));
 
-        std::string leagueName = PQgetvalue(ret, i, 23); // Assuming league_name is the last column
-        std::string leagueCountry = PQgetvalue(ret, i, 24); // Assuming league_name is the last column
-        int currentWeek = atol(PQgetvalue(ret, i, 25));
-        std::string specialMatchTitle = PQgetvalue(ret, i, 26);
-        std::string specialMatchPoints = PQgetvalue(ret, i, 27);
+        std::string leagueName = PQgetvalue(ret, i, 26); // Assuming league_name is the last column
+        std::string leagueCountry = PQgetvalue(ret, i, 27); // Assuming league_name is the last column
+        int currentWeek = atol(PQgetvalue(ret, i, 28));
+        std::string specialMatchTitle = PQgetvalue(ret, i, 29);
+        std::string specialMatchPoints = PQgetvalue(ret, i, 30);
 
         rapidjson::Value team1Obj(rapidjson::kObjectType);
-        team1Obj.AddMember("id", atoi(PQgetvalue(ret, i, 14)), allocator);
-        team1Obj.AddMember("name", rapidjson::Value(PQgetvalue(ret, i, 15), allocator), allocator);
-        team1Obj.AddMember("shortName", rapidjson::Value(PQgetvalue(ret, i, 16), allocator), allocator);
+        team1Obj.AddMember("id", atoi(PQgetvalue(ret, i, 15)), allocator);
+        team1Obj.AddMember("name", rapidjson::Value(PQgetvalue(ret, i, 16), allocator), allocator);
+        team1Obj.AddMember("shortName", rapidjson::Value(PQgetvalue(ret, i, 17), allocator), allocator);
+        team1Obj.AddMember("apiId", atoi(PQgetvalue(ret, i, 18)), allocator);
 
         rapidjson::Value team2Obj(rapidjson::kObjectType);
-        team2Obj.AddMember("id", atoi(PQgetvalue(ret, i, 17)), allocator);
-        team2Obj.AddMember("name", rapidjson::Value(PQgetvalue(ret, i, 18), allocator), allocator);
-        team2Obj.AddMember("shortName", rapidjson::Value(PQgetvalue(ret, i, 19), allocator), allocator);
+        team2Obj.AddMember("id", atoi(PQgetvalue(ret, i, 19)), allocator);
+        team2Obj.AddMember("name", rapidjson::Value(PQgetvalue(ret, i, 20), allocator), allocator);
+        team2Obj.AddMember("shortName", rapidjson::Value(PQgetvalue(ret, i, 21), allocator), allocator);
+        team2Obj.AddMember("apiId", atoi(PQgetvalue(ret, i, 22)), allocator);
 
         matchObj.AddMember("id", id, allocator);
         matchObj.AddMember("league", league, allocator);
@@ -2104,19 +2164,39 @@ bool MatchesManager::GetMatchesUpcomingWithPredicts(PGconn* pg,
         matchObj.AddMember("status", rapidjson::Value(status.c_str(), allocator), allocator);
         matchObj.AddMember("is_special", isSpecial, allocator);
         matchObj.AddMember("playOff", playOff, allocator);
+        matchObj.AddMember("bet_only", betOnly, allocator);
 
+        matchObj.AddMember("league_api_id", elTorneoLeagueIdToApiFootball(ELeague(league)), allocator);
         matchObj.AddMember("league_name", rapidjson::Value(leagueName.c_str(), allocator), allocator); // Add league name
         matchObj.AddMember("league_country", rapidjson::Value(leagueCountry.c_str(), allocator), allocator); // Add league name
         matchObj.AddMember("currentWeek", currentWeek, allocator);
         matchObj.AddMember("special_match_title", rapidjson::Value(specialMatchTitle.c_str(), allocator), allocator); // Add league name
         matchObj.AddMember("special_match_points", rapidjson::Value(specialMatchPoints.c_str(), allocator), allocator); // Add league name
-        matchObj.AddMember("has_special_video", atoi(PQgetvalue(ret, i, 28)), allocator);
 
         rapidjson::Value predictObj(rapidjson::kObjectType);
-        predictObj.AddMember("team1_score", atoi(PQgetvalue(ret, i, 20)), allocator);
-        predictObj.AddMember("team2_score", atoi(PQgetvalue(ret, i, 21)), allocator);
-        predictObj.AddMember("status", atoi(PQgetvalue(ret, i, 22)), allocator);
+        predictObj.AddMember("team1_score", atoi(PQgetvalue(ret, i, 23)), allocator);
+        predictObj.AddMember("team2_score", atoi(PQgetvalue(ret, i, 24)), allocator);
+        predictObj.AddMember("status", atoi(PQgetvalue(ret, i, 25)), allocator);
         matchObj.AddMember("predict", predictObj, allocator);
+
+        {
+            std::string sql = "SELECT * FROM official_predictions WHERE match_id = " + std::to_string(id) + ";";
+            PGresult* ret = PQexec(pg, sql.c_str());
+            if (PQresultStatus(ret) == PGRES_TUPLES_OK && PQntuples(ret) == 1)
+            {
+                std::string bet = PQgetvalue(ret, 0, 1);
+                float odd = atof(PQgetvalue(ret, 0, 2));
+                int amount = atoi(PQgetvalue(ret, 0, 3));
+                std::string status = PQgetvalue(ret, 0, 4);
+
+                rapidjson::Value officialPrediction(rapidjson::kObjectType);
+                officialPrediction.AddMember("bet", rapidjson::Value(bet.c_str(), allocator), allocator);
+                officialPrediction.AddMember("odd", odd, allocator);
+                officialPrediction.AddMember("amount", amount, allocator);
+                officialPrediction.AddMember("status", rapidjson::Value(status.c_str(), allocator), allocator);
+                matchObj.AddMember("officialPrediction", officialPrediction, allocator);
+            }
+        }
 
         document.PushBack(matchObj, allocator);
     }
@@ -2272,7 +2352,9 @@ bool MatchesManager::GetMatchesUpcomingWithFireball(PGconn* pg,
         "LEFT JOIN fireball_predicts_26_27 fp ON fp.match_id = m.id AND fp.user_id = " + std::to_string(userId) + " "
         "JOIN leagues l ON m.league = l.id "  // Join with leagues table
         "LEFT JOIN special_matches s ON s.match_id = m.id " // Join special_matches
-        "WHERE m.match_date > " + std::to_string(currentTimeMs) + " "
+       
+        "WHERE m.match_date > " + std::to_string(currentTimeMs) + " AND m.bet_only = 0 "
+        
         "ORDER BY m.match_date ASC "
         "LIMIT 10;";
 
@@ -2490,7 +2572,9 @@ bool MatchesManager::GetMatchesUpcomingWithEFootball(PGconn* pg,
         "LEFT JOIN efootball_predicts_26_27 ep ON ep.team_id > 0 AND ep.match_id = m.id AND ep.user_id = " + std::to_string(userId) + " "
         "JOIN leagues l ON m.league = l.id "  // Join with leagues table
         "LEFT JOIN special_matches s ON s.match_id = m.id " // Join special_matches
-        "WHERE m.match_date > " + std::to_string(currentTimeMs) + " "
+        
+        "WHERE m.match_date > " + std::to_string(currentTimeMs) + " AND m.bet_only = 0 "
+        
         "ORDER BY m.match_date ASC "
         "LIMIT 10;";
 

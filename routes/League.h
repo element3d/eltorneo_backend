@@ -28,7 +28,20 @@ enum class ELeague
     CoupeDeFrance,
     FACup,
     WorldCup,
-    End = WorldCup
+    End = WorldCup,
+
+    // Other
+    EnglandNationalLeague = 1000,
+    CzechChanceLiga,
+    SaudiArabiaProLeague,
+    EnglandChampionship,
+    ArmeniaPremierLeague,
+    DenmarkSuperliga,
+    SaudiArabiaDivision1,
+    AlgeriaLigue1,
+    Poland2Liga,
+    UkrainePremierLeague,
+    Austria2Liga
 };
 
 enum class ELeagueType 
@@ -48,3 +61,6 @@ class League
 public:
     static std::string ToString(ELeague league);
 };
+
+ELeague ApiLeagueToLeagueId(int leagueApiId);
+int elTorneoLeagueIdToApiFootball(ELeague league);

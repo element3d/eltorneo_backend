@@ -4,6 +4,7 @@
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
 #include "../managers/PQManager.h"
+#include "League.h"
 #include <jwt-cpp/jwt.h>
 #include <cmath>
 
@@ -1002,20 +1003,17 @@ std::function<void(const httplib::Request&, httplib::Response&)> PredictsRoute::
 
         // SQL query to fetch bets and match details
         std::string sql =
-            "SELECT b.id, b.bet, b.amount, b.odd, b.status, "
+            "SELECT op.id, op.bet, op.amount, op.odd, op.status, "
             "m.id AS match_id, l.id AS league_id, l.name AS league_name, l.country AS league_country, "
             "m.season, m.week, m.match_date, m.team1_score, m.team2_score, m.week_type, m.elapsed, "
-            "m.team1_score_live, m.team2_score_live, m.status AS match_status, m.is_special, m.preview, "
-            "m.teaser, m.play_off, t1.id AS team1_id, t1.name AS team1_name, t1.short_name AS team1_short_name, "
-            "t2.id AS team2_id, t2.name AS team2_name, t2.short_name AS team2_short_name, "
-            "COALESCE(s.title, '') AS special_match_title, COALESCE(s.points, '') AS special_match_points "
-            "FROM bets b "
-            "INNER JOIN matches m ON b.match_id = m.id "
+            "m.team1_score_live, m.team2_score_live, m.status AS match_status, "
+            "m.play_off, m.bet_only, t1.id AS team1_id, t1.name AS team1_name, t1.short_name AS team1_short_name, t1.api_id as team1_api_id, "
+            "t2.id AS team2_id, t2.name AS team2_name, t2.short_name AS team2_short_name, t2.api_id as team2_api_id "
+            "FROM official_predictions op "
+            "INNER JOIN matches m ON op.match_id = m.id "
             "LEFT JOIN leagues l ON m.league = l.id "
             "LEFT JOIN teams t1 ON m.team1 = t1.id "
             "LEFT JOIN teams t2 ON m.team2 = t2.id "
-            "LEFT JOIN special_matches s ON s.match_id = m.id "
-            "WHERE b.user_id = " + userId +
             " ORDER BY m.match_date DESC, m.id DESC "
             "LIMIT " + std::to_string(limit) + " OFFSET " + std::to_string(offset) + ";";
 
@@ -1040,10 +1038,13 @@ std::function<void(const httplib::Request&, httplib::Response&)> PredictsRoute::
             rapidjson::Value object(rapidjson::kObjectType);
 
             rapidjson::Value leagueObject(rapidjson::kObjectType);
-            leagueObject.AddMember("id", atoi(PQgetvalue(ret, i, 6)), allocator);
+            int leagueId = atoi(PQgetvalue(ret, i, 6));
+            leagueObject.AddMember("id", leagueId, allocator);
             leagueObject.AddMember("name", rapidjson::StringRef(PQgetvalue(ret, i, 7)), allocator);
             leagueObject.AddMember("country", rapidjson::StringRef(PQgetvalue(ret, i, 8)), allocator);
             object.AddMember("league", leagueObject, allocator);
+
+            object.AddMember("league_api_id", elTorneoLeagueIdToApiFootball(ELeague(leagueId)), allocator);
 
             object.AddMember("id", atoi(PQgetvalue(ret, i, 5)), allocator);
             object.AddMember("season", rapidjson::StringRef(PQgetvalue(ret, i, 9)), allocator);
@@ -1056,24 +1057,21 @@ std::function<void(const httplib::Request&, httplib::Response&)> PredictsRoute::
             object.AddMember("team1_score_live", atoi(PQgetvalue(ret, i, 16)), allocator);
             object.AddMember("team2_score_live", atoi(PQgetvalue(ret, i, 17)), allocator);
             object.AddMember("status", rapidjson::StringRef(PQgetvalue(ret, i, 18)), allocator);
-            object.AddMember("is_special", atoi(PQgetvalue(ret, i, 19)), allocator);
-            object.AddMember("preview", rapidjson::StringRef(PQgetvalue(ret, i, 20)), allocator);
-            object.AddMember("teaser", rapidjson::StringRef(PQgetvalue(ret, i, 21)), allocator);
-            object.AddMember("playOff", atoi(PQgetvalue(ret, i, 22)), allocator);
-
-            object.AddMember("special_match_title", rapidjson::Value(PQgetvalue(ret, i, 29), allocator), allocator);
-            object.AddMember("special_match_points", rapidjson::Value(PQgetvalue(ret, i, 30), allocator), allocator);
+            object.AddMember("playOff", atoi(PQgetvalue(ret, i, 19)), allocator);
+            object.AddMember("bet_only", atoi(PQgetvalue(ret, i, 20)), allocator);
 
             rapidjson::Value team1Object(rapidjson::kObjectType);
-            team1Object.AddMember("id", atoi(PQgetvalue(ret, i, 23)), allocator);
-            team1Object.AddMember("name", rapidjson::StringRef(PQgetvalue(ret, i, 24)), allocator);
-            team1Object.AddMember("shortName", rapidjson::StringRef(PQgetvalue(ret, i, 25)), allocator);
+            team1Object.AddMember("id", atoi(PQgetvalue(ret, i, 21)), allocator);
+            team1Object.AddMember("name", rapidjson::StringRef(PQgetvalue(ret, i, 22)), allocator);
+            team1Object.AddMember("shortName", rapidjson::StringRef(PQgetvalue(ret, i, 23)), allocator);
+            team1Object.AddMember("apiId", atoi(PQgetvalue(ret, i, 24)), allocator);
             object.AddMember("team1", team1Object, allocator);
 
             rapidjson::Value team2Object(rapidjson::kObjectType);
-            team2Object.AddMember("id", atoi(PQgetvalue(ret, i, 26)), allocator);
-            team2Object.AddMember("name", rapidjson::StringRef(PQgetvalue(ret, i, 27)), allocator);
-            team2Object.AddMember("shortName", rapidjson::StringRef(PQgetvalue(ret, i, 28)), allocator);
+            team2Object.AddMember("id", atoi(PQgetvalue(ret, i, 25)), allocator);
+            team2Object.AddMember("name", rapidjson::StringRef(PQgetvalue(ret, i, 26)), allocator);
+            team2Object.AddMember("shortName", rapidjson::StringRef(PQgetvalue(ret, i, 27)), allocator);
+            team2Object.AddMember("apiId", atoi(PQgetvalue(ret, i, 28)), allocator);
             object.AddMember("team2", team2Object, allocator);
 
             rapidjson::Value betObject(rapidjson::kObjectType);
@@ -1081,8 +1079,8 @@ std::function<void(const httplib::Request&, httplib::Response&)> PredictsRoute::
             betObject.AddMember("bet", rapidjson::StringRef(PQgetvalue(ret, i, 1)), allocator);
             betObject.AddMember("amount", atoi(PQgetvalue(ret, i, 2)), allocator);
             betObject.AddMember("odd", atof(PQgetvalue(ret, i, 3)), allocator);
-            betObject.AddMember("status", atoi(PQgetvalue(ret, i, 4)), allocator);
-            object.AddMember("bet", betObject, allocator);
+            betObject.AddMember("status", rapidjson::StringRef(PQgetvalue(ret, i, 4)), allocator);
+            object.AddMember("officialPrediction", betObject, allocator);
 
             betsArray.PushBack(object, allocator);
         }
@@ -1091,15 +1089,16 @@ std::function<void(const httplib::Request&, httplib::Response&)> PredictsRoute::
 
         auto generateBetCountQuery = [&](const std::string& condition)
         {
-            std::string countSql = "SELECT COUNT(*) FROM bets b INNER JOIN matches m ON b.match_id = m.id WHERE b.user_id = " + userId;
-            countSql += condition.size() ? " AND " + condition : "";
+            std::string countSql = "SELECT COUNT(*) FROM official_predictions b INNER JOIN matches m ON b.match_id = m.id ";
+            countSql += condition.size() ? " WHERE " + condition : "";
+            countSql += ";";
             return countSql;
         };
 
         std::string countAllBetsSql = generateBetCountQuery("");  // Count all bets
-        std::string countWinBetsSql = generateBetCountQuery("b.status = 1"); // Count win bets
-        std::string countLooseBetsSql = generateBetCountQuery("b.status = 2"); // Count lose bets
-        std::string countTotalBetsSql = generateBetCountQuery("b.status IN (1, 2)"); // Total bets that are NOT pending
+        std::string countWinBetsSql = generateBetCountQuery("b.status = 'won'"); // Count win bets
+        std::string countLooseBetsSql = generateBetCountQuery("b.status = 'lost'"); // Count lose bets
+        std::string countTotalBetsSql = generateBetCountQuery("b.status IN ('won', 'lost')"); // Total bets that are NOT pending
 
         PGresult* retAllBets = PQexec(pg, countAllBetsSql.c_str());
         PGresult* retWinBets = PQexec(pg, countWinBetsSql.c_str());
@@ -1413,29 +1412,7 @@ std::function<void(const httplib::Request&, httplib::Response&)> PredictsRoute::
         document.AddMember("numP2", numP2, allocator);
         document.AddMember("numDraw", numDraw, allocator);
         document.AddMember("numPredicts", nrows, allocator);
-
-        // Check for beat_bet record
-      /*  std::string beatBetSql =
-            "SELECT bet, odd, status "
-            "FROM bets WHERE user_id = 25524 and match_id = " + matchId + ";";
-        PGresult* beatBetRet = PQexec(pg, beatBetSql.c_str());
-
-        if (PQresultStatus(beatBetRet) == PGRES_TUPLES_OK && PQntuples(beatBetRet) > 0)
-        {
-          //  rapidjson::Value beatBet(rapidjson::kObjectType);
-
-          //  rapidjson::Value v;
-          //  v.SetString(PQgetvalue(beatBetRet, 0, 0), allocator);
-          //  beatBet.AddMember("bet", v, allocator);
-          //  beatBet.AddMember("odd", atof(PQgetvalue(beatBetRet, 0, 1)), allocator);
-          //  beatBet.AddMember("status", atoi(PQgetvalue(beatBetRet, 0, 2)), allocator);
-
-          //  document.AddMember("beatBetOfficial", beatBet, allocator);
-        }
-
-        // Clean up beat_bet result
-        PQclear(beatBetRet);
-        */
+        
         // Serialize JSON response
         rapidjson::StringBuffer buffer;
         rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
@@ -1883,6 +1860,8 @@ std::function<void(const httplib::Request&, httplib::Response&)> PredictsRoute::
             int nrows = PQntuples(ret);
             if (nrows == 1) 
                 userLeague = atoi(PQgetvalue(ret, 0, 0));
+
+            if (userLeague == -1) userLeague = 6;
             PQclear(ret);
         }
 
@@ -6429,28 +6408,6 @@ std::function<void(const httplib::Request&, httplib::Response&)> PredictsRoute::
         document.AddMember("numTeam2", numTeam2, allocator);
         document.AddMember("numPredicts", nrows, allocator);
 
-        // Check for beat_bet record
-       /* std::string beatBetSql =
-            "SELECT bet, odd, status "
-            "FROM bets WHERE user_id = 25524 and match_id = " + matchId + ";";
-        PGresult* beatBetRet = PQexec(pg, beatBetSql.c_str());
-
-        if (PQresultStatus(beatBetRet) == PGRES_TUPLES_OK && PQntuples(beatBetRet) > 0)
-        {
-            //  rapidjson::Value beatBet(rapidjson::kObjectType);
-
-            //  rapidjson::Value v;
-            //  v.SetString(PQgetvalue(beatBetRet, 0, 0), allocator);
-            //  beatBet.AddMember("bet", v, allocator);
-            //  beatBet.AddMember("odd", atof(PQgetvalue(beatBetRet, 0, 1)), allocator);
-            //  beatBet.AddMember("status", atoi(PQgetvalue(beatBetRet, 0, 2)), allocator);
-
-            //  document.AddMember("beatBetOfficial", beatBet, allocator);
-        }
-
-        // Clean up beat_bet result
-        PQclear(beatBetRet);
-        */
         // Serialize JSON response
         rapidjson::StringBuffer buffer;
         rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
@@ -6656,6 +6613,7 @@ std::function<void(const httplib::Request&, httplib::Response&)> PredictsRoute::
             int nrows = PQntuples(ret);
             if (nrows == 1)
                 userLeague = atoi(PQgetvalue(ret, 0, 0));
+            if (userLeague == -1) userLeague = 6;
             PQclear(ret);
         }
 

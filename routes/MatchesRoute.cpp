@@ -6,6 +6,7 @@
 #include "../managers/PQManager.h"
 #include <jwt-cpp/jwt.h>
 #include "../managers/MatchesManager.h"
+#include "League.h"
 
 MatchesRoute* MatchesRoute::sInstance = nullptr;
 
@@ -1967,23 +1968,27 @@ std::function<void(const httplib::Request&, httplib::Response&)> MatchesRoute::G
        
         // Connect to the database
         PGconn* pg = ConnectionPool::Get()->getConnection();
-        std::string sql = "SELECT m.id, m.league, m.season, m.week, m.match_date, m.team1_score, m.team2_score, m.week_type, m.elapsed, m.team1_score_live, m.team2_score_live, m.status, m.is_special, m.preview, m.teaser, m.play_off, m.team1_score_90, m.team2_score_90, m.team1_score_pen, m.team2_score_pen, "
-            "t1.id AS team1_id, t1.name AS team1_name, t1.short_name AS team1_short_name, t1.venue AS team1_venue, t1.players_ready as team1_players_ready, "
-            "t2.id AS team2_id, t2.name AS team2_name, t2.short_name AS team2_short_name, t2.venue AS team2_venue, t2.players_ready as team2_players_ready, "
-            "lt1.league_index AS team1_league_index, lt1.group_index AS team1_group_index, "  // Add league_index and group_index for team1
-            "lt2.league_index AS team2_league_index, lt2.group_index AS team2_group_index, "  // Add league_index and group_index for team2
+        std::string sql = "SELECT m.id, m.league, m.season, m.week, m.match_date, m.team1_score, m.team2_score, m.week_type, m.elapsed, m.team1_score_live, m.team2_score_live, m.status, m.is_special, m.preview, m.teaser, m.play_off, m.bet_only, m.team1_score_90, m.team2_score_90, m.team1_score_pen, m.team2_score_pen, "
+            "t1.id AS team1_id, t1.name AS team1_name, t1.short_name AS team1_short_name, t1.venue AS team1_venue, t1.api_id as team1_api_id, "
+            "t2.id AS team2_id, t2.name AS team2_name, t2.short_name AS team2_short_name, t2.venue AS team2_venue, t2.api_id as team2_api_id, "
+            "lt1.league_index AS team1_league_index, lt1.group_index AS team1_group_index, "
+            "lt2.league_index AS team2_league_index, lt2.group_index AS team2_group_index, "
             "l.name AS league_name, "
             "l.country AS league_country, "
             "l.current_week, "
+
             "COALESCE(s.points, '') AS special_match_points, "
             "COALESCE(s.title, '') AS special_match_title "
+
             "FROM matches m "
+
             "JOIN teams t1 ON m.team1 = t1.id "
             "JOIN teams t2 ON m.team2 = t2.id "
             "JOIN leagues l ON m.league = l.id "
-            "JOIN leagues_teams lt1 ON lt1.team_id = t1.id AND lt1.league_id = l.id "  // Join leagues_teams for team1
-            "JOIN leagues_teams lt2 ON lt2.team_id = t2.id AND lt2.league_id = l.id "  // Join leagues_teams for team2
-            "LEFT JOIN special_matches s ON s.match_id = m.id " // Join special_matches
+            "JOIN leagues_teams lt1 ON lt1.team_id = t1.id AND lt1.league_id = l.id "
+            "JOIN leagues_teams lt2 ON lt2.team_id = t2.id AND lt2.league_id = l.id "
+            "LEFT JOIN special_matches s ON s.match_id = m.id "
+
             "WHERE m.id = " + matchId + ";";
 
         PGresult* ret = PQexec(pg, sql.c_str());
@@ -2019,36 +2024,37 @@ std::function<void(const httplib::Request&, httplib::Response&)> MatchesRoute::G
             std::string preview = PQgetvalue(ret, i, 13);
             std::string teaser = PQgetvalue(ret, i, 14);
             int playOff = atoi(PQgetvalue(ret, i, 15));
-            int team1Score90 = atoi(PQgetvalue(ret, i, 16));
-            int team2Score90 = atoi(PQgetvalue(ret, i, 17));
-            int team1ScorePen = atoi(PQgetvalue(ret, i, 18));
-            int team2ScorePen = atoi(PQgetvalue(ret, i, 19));
+            int betOnly = atoi(PQgetvalue(ret, i, 16));
+            int team1Score90 = atoi(PQgetvalue(ret, i, 17));
+            int team2Score90 = atoi(PQgetvalue(ret, i, 18));
+            int team1ScorePen = atoi(PQgetvalue(ret, i, 19));
+            int team2ScorePen = atoi(PQgetvalue(ret, i, 20));
 
-            std::string leagueName = PQgetvalue(ret, i, 34);
-            std::string leagueCountry = PQgetvalue(ret, i, 35);
+            std::string leagueName = PQgetvalue(ret, i, 35);
+            std::string leagueCountry = PQgetvalue(ret, i, 36);
 
-            std::string points = PQgetvalue(ret, i, 37);
-            std::string smTitle = PQgetvalue(ret, i, 38);
+            std::string points = PQgetvalue(ret, i, 38);
+            std::string smTitle = PQgetvalue(ret, i, 39);
 
             // Team 1 object
             rapidjson::Value team1Obj(rapidjson::kObjectType);
-            team1Obj.AddMember("id", atoi(PQgetvalue(ret, i, 20)), allocator);
-            team1Obj.AddMember("name", rapidjson::Value(PQgetvalue(ret, i, 21), allocator), allocator);
-            team1Obj.AddMember("shortName", rapidjson::Value(PQgetvalue(ret, i, 22), allocator), allocator);
-            team1Obj.AddMember("venue", rapidjson::Value(PQgetvalue(ret, i, 23), allocator), allocator);
-            team1Obj.AddMember("playersReady", atoi(PQgetvalue(ret, i, 24)), allocator);
-            team1Obj.AddMember("league_index", atoi(PQgetvalue(ret, i, 30)), allocator);  // Add league_index for team1
-            team1Obj.AddMember("group_index", atoi(PQgetvalue(ret, i, 31)), allocator);  // Add group_index for team1
+            team1Obj.AddMember("id", atoi(PQgetvalue(ret, i, 21)), allocator);
+            team1Obj.AddMember("name", rapidjson::Value(PQgetvalue(ret, i, 22), allocator), allocator);
+            team1Obj.AddMember("shortName", rapidjson::Value(PQgetvalue(ret, i, 23), allocator), allocator);
+            team1Obj.AddMember("venue", rapidjson::Value(PQgetvalue(ret, i, 24), allocator), allocator);
+            team1Obj.AddMember("apiId", atoi(PQgetvalue(ret, i, 25)), allocator);
+            team1Obj.AddMember("league_index", atoi(PQgetvalue(ret, i, 31)), allocator);  // Add league_index for team1
+            team1Obj.AddMember("group_index", atoi(PQgetvalue(ret, i, 32)), allocator);  // Add group_index for team1
 
             // Team 2 object
             rapidjson::Value team2Obj(rapidjson::kObjectType);
-            team2Obj.AddMember("id", atoi(PQgetvalue(ret, i, 25)), allocator);
-            team2Obj.AddMember("name", rapidjson::Value(PQgetvalue(ret, i, 26), allocator), allocator);
-            team2Obj.AddMember("shortName", rapidjson::Value(PQgetvalue(ret, i, 27), allocator), allocator);
-            team2Obj.AddMember("venue", rapidjson::Value(PQgetvalue(ret, i, 28), allocator), allocator);
-            team2Obj.AddMember("playersReady", atoi(PQgetvalue(ret, i, 29)), allocator);
-            team2Obj.AddMember("league_index", atoi(PQgetvalue(ret, i, 32)), allocator);  // Add league_index for team2
-            team2Obj.AddMember("group_index", atoi(PQgetvalue(ret, i, 33)), allocator);  // Add group_index for team2
+            team2Obj.AddMember("id", atoi(PQgetvalue(ret, i, 26)), allocator);
+            team2Obj.AddMember("name", rapidjson::Value(PQgetvalue(ret, i, 27), allocator), allocator);
+            team2Obj.AddMember("shortName", rapidjson::Value(PQgetvalue(ret, i, 28), allocator), allocator);
+            team2Obj.AddMember("venue", rapidjson::Value(PQgetvalue(ret, i, 29), allocator), allocator);
+            team2Obj.AddMember("apiId", atoi(PQgetvalue(ret, i, 30)), allocator);
+            team2Obj.AddMember("league_index", atoi(PQgetvalue(ret, i, 33)), allocator);  // Add league_index for team2
+            team2Obj.AddMember("group_index", atoi(PQgetvalue(ret, i, 34)), allocator);  // Add group_index for team2
 
             matchObj.AddMember("id", id, allocator);
             matchObj.AddMember("league", league, allocator);
@@ -2063,6 +2069,7 @@ std::function<void(const httplib::Request&, httplib::Response&)> MatchesRoute::G
             matchObj.AddMember("preview", rapidjson::Value(preview.c_str(), allocator), allocator);
             matchObj.AddMember("teaser", rapidjson::Value(teaser.c_str(), allocator), allocator);
             matchObj.AddMember("playOff", playOff, allocator);
+            matchObj.AddMember("bet_only", betOnly, allocator);
 
             matchObj.AddMember("team1", team1Obj, allocator);
             matchObj.AddMember("team2", team2Obj, allocator);
@@ -2079,6 +2086,25 @@ std::function<void(const httplib::Request&, httplib::Response&)> MatchesRoute::G
             matchObj.AddMember("special_match_points", rapidjson::Value(points.c_str(), allocator), allocator);
             matchObj.AddMember("special_match_title", rapidjson::Value(smTitle.c_str(), allocator), allocator);
 
+            {
+                std::string sql = "SELECT * FROM official_predictions WHERE match_id = " + std::to_string(id) + ";";
+                PGresult* ret = PQexec(pg, sql.c_str());
+                if (PQresultStatus(ret) == PGRES_TUPLES_OK && PQntuples(ret) == 1)
+                {
+                    std::string bet = PQgetvalue(ret, 0, 1);
+                    float odd = atof(PQgetvalue(ret, 0, 2));
+                    int amount = atoi(PQgetvalue(ret, 0, 3));
+                    std::string status = PQgetvalue(ret, 0, 4);
+
+                    rapidjson::Value officialPrediction(rapidjson::kObjectType);
+                    officialPrediction.AddMember("bet", rapidjson::Value(bet.c_str(), allocator), allocator);
+                    officialPrediction.AddMember("odd", odd, allocator);
+                    officialPrediction.AddMember("amount", amount, allocator);
+                    officialPrediction.AddMember("status", rapidjson::Value(status.c_str(), allocator), allocator);
+                    matchObj.AddMember("officialPrediction", officialPrediction, allocator);
+                }
+            }
+
             document.PushBack(matchObj, allocator);
         }
 
@@ -2092,6 +2118,229 @@ std::function<void(const httplib::Request&, httplib::Response&)> MatchesRoute::G
         PQclear(ret);
         ConnectionPool::Get()->releaseConnection(pg);
     };
+}
+
+std::function<void(const httplib::Request&, httplib::Response&)> MatchesRoute::PostMatchOfficialPrediction()
+{
+    return [](const httplib::Request& req, httplib::Response& res) {
+        res.set_header("Access-Control-Allow-Origin", "*");
+        res.set_header("Access-Control-Allow-Methods", "POST");
+        res.set_header("Access-Control-Allow-Headers", "Content-Type");
+
+        // Connect to the database
+        PGconn* pg = ConnectionPool::Get()->getConnection();
+
+        rapidjson::Document document;
+        document.Parse(req.body.c_str());
+
+        std::string country = document["country"].GetString();
+        int week = document["round"].GetInt();
+        long long date = document["date"].GetDouble();
+
+        int matchApiId = document["matchId"].GetInt();
+        int leagueApiId = document["leagueId"].GetInt();
+        ELeague leagueId = ApiLeagueToLeagueId(leagueApiId);
+        std::string leagueName = document["leagueName"].GetString();
+        {
+            std::string sql = "SELECT id FROM leagues WHERE id = " + std::to_string(int(leagueId)) + ";";
+            PGresult* ret = PQexec(pg, sql.c_str());
+            if (PQresultStatus(ret) != PGRES_TUPLES_OK || PQntuples(ret) == 0)
+            {
+                sql = "INSERT INTO leagues (id, name, current_season, current_week, num_weeks, order_pos, is_main, country) VALUES ("
+                    + std::to_string(int(leagueId)) + ", '"
+                    + leagueName + "', '26/27', "
+                    + std::to_string(week) + ", 36, "
+                    + std::to_string(int(leagueId)) + ", "
+                    + std::to_string(0) + ", '"
+                    + country + "');";
+                PGresult* res = PQexec(pg, sql.c_str());
+                PQclear(res);
+            }
+            PQclear(ret);
+        }
+
+
+        int maxTeamId = -1;
+
+        int team1ApiId = document["team1Id"].GetInt();
+        int team1Id = -1;
+        std::string team1Name = document["team1Name"].GetString();
+        std::string team1ShortName = document["team1ShortName"].GetString();
+        int team1Score = document["team1Score"].GetInt();
+
+        int team2ApiId = document["team2Id"].GetInt();
+        int team2Id = -1;
+        std::string team2Name = document["team2Name"].GetString();
+        std::string team2ShortName = document["team2ShortName"].GetString();
+        int team2Score = document["team2Score"].GetInt();
+
+        // Get team1 id
+        {
+            std::string sql = "SELECT id FROM teams WHERE api_id = " + std::to_string(team1ApiId) + ";";
+            PGresult* ret = PQexec(pg, sql.c_str());
+            if (PQresultStatus(ret) != PGRES_TUPLES_OK || PQntuples(ret) == 0)
+            {
+                PQclear(ret);
+
+                {
+                    sql = "SELECT id FROM teams order by id DESC limit 1;";
+                    PGresult* ret = PQexec(pg, sql.c_str());
+                    maxTeamId = std::max((int)ETeam::Other, atoi(PQgetvalue(ret, 0, 0))) + 1;
+                    team1Id = maxTeamId;
+                    ++maxTeamId;
+                    PQclear(ret);
+                }
+                
+                {
+                    sql = "INSERT INTO teams (id, name, short_name, api_id, country) VALUES ("
+                        + std::to_string(team1Id) + ", '"
+                        + team1Name + "', '"
+                        + team1ShortName + "', "
+                        + std::to_string(team1ApiId) + ", '"
+                        + country + "');";
+                    PGresult* ret = PQexec(pg, sql.c_str());
+                    PQclear(ret);
+                }
+            }
+            else
+            {
+                team1Id = atoi(PQgetvalue(ret, 0, 0));
+                PQclear(ret);
+            }
+        }
+
+        // Get team2 id
+        {
+            std::string sql = "SELECT id FROM teams WHERE api_id = " + std::to_string(team2ApiId) + ";";
+            PGresult* ret = PQexec(pg, sql.c_str());
+            if (PQresultStatus(ret) != PGRES_TUPLES_OK || PQntuples(ret) == 0)
+            {
+                PQclear(ret);
+
+                {
+                    sql = "SELECT id FROM teams order by id DESC limit 1;";
+                    PGresult* ret = PQexec(pg, sql.c_str());
+                    maxTeamId = std::max((int)ETeam::Other, atoi(PQgetvalue(ret, 0, 0))) + 1;
+                    team2Id = maxTeamId;
+                    ++maxTeamId;
+                    PQclear(ret);
+                }
+
+                {
+                    sql = "INSERT INTO teams (id, name, short_name, api_id, country) VALUES ("
+                        + std::to_string(team2Id) + ", '"
+                        + team2Name + "', '"
+                        + team2ShortName + "', "
+                        + std::to_string(team2ApiId) + ", '"
+                        + country + "');";
+                    PGresult* ret = PQexec(pg, sql.c_str());
+                    PQclear(ret);
+                }
+            }
+            else
+            {
+                team2Id = atoi(PQgetvalue(ret, 0, 0));
+                PQclear(ret);
+            }
+        }
+
+        {
+            std::string sql = "SELECT team_id FROM leagues_teams WHERE league_id = "
+                + std::to_string(int(leagueId)) + " AND team_id = " + std::to_string(team1Id) + ";";
+            PGresult* ret = PQexec(pg, sql.c_str());
+            if (PQresultStatus(ret) != PGRES_TUPLES_OK || PQntuples(ret) == 0)
+            {
+                sql = "INSERT INTO leagues_teams (league_id, team_id) VALUES (" 
+                    + std::to_string(int(leagueId)) + ", "
+                    + std::to_string(team1Id) + ");";
+                PGresult* ret = PQexec(pg, sql.c_str());
+                PQclear(ret);
+            }
+            PQclear(ret);
+        }
+        {
+            std::string sql = "SELECT team_id FROM leagues_teams WHERE league_id = "
+                + std::to_string(int(leagueId)) + " AND team_id = " + std::to_string(team2Id) + ";";
+            PGresult* ret = PQexec(pg, sql.c_str());
+            if (PQresultStatus(ret) != PGRES_TUPLES_OK || PQntuples(ret) == 0)
+            {
+                sql = "INSERT INTO leagues_teams (league_id, team_id) VALUES ("
+                    + std::to_string(int(leagueId)) + ", "
+                    + std::to_string(team2Id) + ");";
+                PGresult* ret = PQexec(pg, sql.c_str());
+                PQclear(ret);
+            }
+            PQclear(ret);
+        }
+
+        int matchId = -1;
+        {
+            std::string sql = "SELECT id FROM matches WHERE api_id = " + std::to_string(matchApiId) + ";";
+            PGresult* ret = PQexec(pg, sql.c_str());
+            if (PQresultStatus(ret) == PGRES_TUPLES_OK && PQntuples(ret) == 1)
+            {
+                matchId = atoi(PQgetvalue(ret, 0, 0));
+            }
+            PQclear(ret);
+        }
+        if (matchId == -1)
+        {
+            std::string season = "26/27";
+            bool betOnly = (int(leagueId) >= 1000);
+            std::string status = "";
+            if (team1Score > -1 && team2Score > -1)
+            {
+                status = "FT";
+            }
+            std::string sql = "INSERT INTO matches(league, api_id, season, week, team1, team2, team1_score, team2_score, match_date, status, bet_only) VALUES("
+                + std::to_string(int(leagueId)) + ", "
+                + std::to_string(int(matchApiId)) + ", '"
+                + season + "', "
+                + std::to_string(week) + ", "
+                + std::to_string(team1Id) + ", "
+                + std::to_string(team2Id) + ", "
+                + std::to_string(team1Score) + ", "
+                + std::to_string(team2Score) + ", "
+                + std::to_string(date) + ", '"
+                + status + "', "
+                + std::to_string(int(betOnly))
+                + ") RETURNING id;";
+
+            // Execute the insert and capture the team ID
+            PGresult* ret = PQexec(pg, sql.c_str());
+            if (PQresultStatus(ret) != PGRES_TUPLES_OK)
+            {
+                fprintf(stderr, "Failed to add official prediction: %s", PQerrorMessage(pg));
+                PQclear(ret);
+                ConnectionPool::Get()->releaseConnection(pg);
+                res.status = 500; // Internal Server Error
+                return;
+            }
+            matchId = atoi(PQgetvalue(ret, 0, 0));
+            PQclear(ret);
+        }
+
+        rapidjson::Value& prediction = document["prediction"];
+        std::string bet = prediction["bet"].GetString();
+        float odd = prediction["odd"].GetDouble();
+        int amount = prediction["amount"].GetInt();
+        std::string predStatus = prediction["status"].GetString();
+
+        {
+            std::string sql = "INSERT INTO official_predictions(bet, odd, amount, status, match_id) VALUES ('"
+                + bet + "', "
+                + std::to_string(odd) + ", "
+                + std::to_string(amount) + ", '"
+                + predStatus + "', "
+                + std::to_string(matchId) + ");";
+            PGresult* ret = PQexec(pg, sql.c_str());
+            PQclear(ret);
+        }
+
+        ConnectionPool::Get()->releaseConnection(pg);
+        res.status = 201; // Created
+    };
+
 }
 
 

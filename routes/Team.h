@@ -371,7 +371,10 @@ enum class ETeam
     SouthAfrica,
     Tunisia,
     Uruguay,
-    Uzbekistan
+    Uzbekistan,
+
+    // Other
+    Other = 15000
 };
 
 class Team
