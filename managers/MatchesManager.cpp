@@ -865,7 +865,7 @@ bool MatchesManager::GetMatchesByDateWithPredicts(PGconn* pg,
         matchObj.AddMember("currentWeek", currentWeek, allocator);
 
         rapidjson::Value predictObj(rapidjson::kObjectType);
-        predictObj.AddMember("team1_score", atoi(PQgetvalue(ret, i, 29)), allocator);
+        predictObj.AddMember("team1_score", atoi(PQgetvalue(ret, i, 28)), allocator);
         predictObj.AddMember("team2_score", atoi(PQgetvalue(ret, i, 29)), allocator);
         predictObj.AddMember("status", atoi(PQgetvalue(ret, i, 30)), allocator);
         matchObj.AddMember("predict", predictObj, allocator);
