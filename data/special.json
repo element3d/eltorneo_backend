@@ -289,7 +289,8 @@
         "wolfenstein": "Wolfenstein",
         "alien": "Alien",
         "shredders_revenge": "Shredder's revenge",
-        "no_way_home": "No Way Home"
+        "no_way_home": "No Way Home",
+        "dracula": "Dracula"
     },
     "ru": {
         "mortal_kombat": "Смертельная битва",
@@ -581,6 +582,7 @@
         "wolfenstein": "Wolfenstein",
         "alien": "Чужой",
         "shredders_revenge": "Месть Шреддера",
-        "no_way_home": "Нет пути домой"
+        "no_way_home": "Нет пути домой",
+        "dracula": "Дракула"
     }
 }
