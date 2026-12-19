@@ -1374,9 +1374,47 @@ std::function<void(const httplib::Request&, httplib::Response&)> PredictsRoute::
         }
 
         PGconn* pg = ConnectionPool::Get()->getConnection();
+
+        std::string token = req.get_header_value("Authentication");
+        std::string appVersion = "";
+        if (req.has_header("X-App-Version"))
+        {
+            appVersion = req.get_header_value("X-App-Version");
+        }
+
+        int userLeague = 6;
+        if (token.size())
+        {
+            auto decoded = jwt::decode(token);
+            int userId = decoded.get_payload_claim("id").as_int();
+            std::string sql = "SELECT league FROM eltorneo_users_26_27 WHERE user_id = " + std::to_string(userId) + ";";
+            PGresult* ret = PQexec(pg, sql.c_str());
+            int nrows = PQntuples(ret);
+            if (nrows == 1)
+                userLeague = atoi(PQgetvalue(ret, 0, 0));
+
+            if (userLeague == -1) userLeague = 6;
+            PQclear(ret);
+        }
+        else
+        {
+            if (appVersion.size())
+                userLeague = 6;
+            else
+                userLeague = 1;
+        }
+
         std::string tableName = "eltorneo_predicts_" + season;
       
-        std::string predictsSql = "SELECT * FROM " + tableName + " WHERE status <> 4 AND match_id = " + matchId + ";";
+        std::string predictsSql = "SELECT p.* FROM " + tableName + " p"
+
+            + " JOIN users u ON p.user_id = u.id"
+            + " LEFT JOIN eltorneo_users_" + season + " elu ON elu.user_id = u.id"
+            
+            + " WHERE p.status <> 4"
+            + " AND elu.league >= " + std::to_string(userLeague)
+            + " AND p.match_id = " + matchId + ";";
+
         PGresult* predictsRet = PQexec(pg, predictsSql.c_str());
 
         if (!predictsRet || PQresultStatus(predictsRet) != PGRES_TUPLES_OK)

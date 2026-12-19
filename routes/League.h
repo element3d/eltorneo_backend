@@ -41,7 +41,11 @@ enum class ELeague
     AlgeriaLigue1,
     Poland2Liga,
     UkrainePremierLeague,
-    Austria2Liga
+    Austria2Liga,
+    GreeceSuperLeague,
+    Turkey1Lig,
+    TurkeySuperLig,
+    HungaryNB1
 };
 
 enum class ELeagueType 

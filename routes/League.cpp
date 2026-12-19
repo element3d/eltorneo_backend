@@ -54,6 +54,11 @@ ELeague ApiLeagueToLeagueId(int leagueApiId)
 	if (leagueApiId == 109) return ELeague::Poland2Liga;
 	if (leagueApiId == 333) return ELeague::UkrainePremierLeague;
 	if (leagueApiId == 219) return ELeague::Austria2Liga;
+	if (leagueApiId == 197) return ELeague::GreeceSuperLeague;
+	if (leagueApiId == 204) return ELeague::Turkey1Lig;
+	if (leagueApiId == 203) return ELeague::TurkeySuperLig;
+	if (leagueApiId == 271) return ELeague::HungaryNB1;
+
 
 	return ELeague::End;
 }
@@ -141,6 +146,14 @@ int elTorneoLeagueIdToApiFootball(ELeague league)
 		return 333;
 	case ELeague::Austria2Liga:
 		return 219;
+	case ELeague::GreeceSuperLeague:
+		return 197;
+	case ELeague::Turkey1Lig:
+		return 204;
+	case ELeague::TurkeySuperLig:
+		return 203;
+	case ELeague::HungaryNB1:
+		return 271;
 	default:
 		break;
 	}
